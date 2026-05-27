@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PGECET Evaluator — single-file</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          background: "var(--background)",
+          foreground: "var(--foreground)",
+          card: "var(--card)",
+          "card-2": "var(--card-2)",
+          primary: "var(--primary)",
+          "primary-foreground": "var(--primary-foreground)",
+          muted: "var(--muted)",
+          "muted-foreground": "var(--muted-foreground)",
+          "muted-2": "var(--muted-2)",
+          success: "var(--success)",
+          "success-soft": "var(--success-soft)",
+          danger: "var(--danger)",
+          "danger-soft": "var(--danger-soft)",
+          warning: "var(--warning)",
+          "warning-soft": "var(--warning-soft)",
+          violet: "var(--violet)",
+          "violet-soft": "var(--violet-soft)",
+          border: "var(--border)",
+          "border-2": "var(--border-2)",
+        },
+        fontFamily: {
+          display: ['"Plus Jakarta Sans"', "ui-sans-serif", "system-ui", "sans-serif"],
+          mono: ['"JetBrains Mono"', "ui-monospace", "monospace"],
+        },
+      },
+    },
+  };
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link
+  href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+  rel="stylesheet"
+/>
+<style>
+  :root {
+    --radius: 0.875rem;
+    --background: oklch(0.14 0.025 255);
+    --foreground: oklch(0.95 0.012 250);
+    --card: oklch(0.20 0.045 252);
+    --card-2: oklch(0.24 0.050 250);
+    --primary: oklch(0.65 0.11 215);
+    --primary-foreground: oklch(0.14 0.025 255);
+    --muted: oklch(0.26 0.050 250);
+    --muted-foreground: oklch(0.55 0.03 255);
+    --muted-2: oklch(0.72 0.085 195);
+    --success: oklch(0.75 0.14 168);
+    --success-soft: oklch(0.32 0.07 168);
+    --danger: oklch(0.70 0.18 25);
+    --danger-soft: oklch(0.32 0.09 25);
+    --warning: oklch(0.82 0.15 78);
+    --warning-soft: oklch(0.32 0.08 78);
+    --violet: oklch(0.72 0.13 230);
+    --violet-soft: oklch(0.32 0.09 230);
+    --border: oklch(1 0 0 / 8%);
+    --border-2: oklch(1 0 0 / 14%);
+  }
+  html, body, #root {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .font-mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: oklch(1 0 0 / 10%); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: oklch(1 0 0 / 18%); }
+  @keyframes pulse-dot { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.4;transform:scale(.7)} }
+  .pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
+  .hero-grid-bg {
+    background-image:
+      linear-gradient(oklch(0.65 0.11 215 / 0.6) 1px, transparent 1px),
+      linear-gradient(90deg, oklch(0.65 0.11 215 / 0.6) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.04;
+  }
+  .hero-glow {
+    background:
+      radial-gradient(ellipse 55% 80% at 90% 50%, oklch(0.65 0.11 215 / 0.2) 0%, transparent 65%),
+      radial-gradient(ellipse 30% 60% at 10% 20%, oklch(0.72 0.085 195 / 0.08) 0%, transparent 60%);
+  }
+  .text-gradient {
+    background: linear-gradient(135deg, oklch(0.72 0.12 215) 0%, oklch(0.72 0.09 195) 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  @keyframes fade-in-up { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+  .fade-in-up { animation: fade-in-up .5s ease-out both; }
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+
+<!-- React + Recharts + PDF.js + Babel (all from CDN) -->
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/prop-types@15/prop-types.min.js"></script>
+<script crossorigin src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs" type="module"></script>
+<script type="module">
+  import * as pdfjsLib from "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs";
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.mjs";
+  window.pdfjsLib = pdfjsLib;
+  window.dispatchEvent(new Event("pdfjs-ready"));
+</script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useMemo, useCallback, useEffect } = React;
+const R = window.Recharts;
+
+/* ───────────── PDF parser (browser port) ───────────── */
+const PAGE_OFFSET = 100000;
+function safeOption(val) {
+  if (val == null) return null;
+  const s = String(val).trim();
+  if (!s || s === "--" || s === "-" || /^n\/?a$/i.test(s) || s === "None") return null;
+  const n = parseInt(s, 10);
+  if (!Number.isFinite(n)) return null;
+  return n >= 1 && n <= 4 ? n : null;
+}
+function classifyBlock(block) {
+  if (!block.length) return null;
+  const areas = block.map((b) => b.width * b.height);
+  const maxArea = Math.max(...areas);
+  const small = [];
+  areas.forEach((a, i) => { if (a < maxArea * 0.65) small.push(i); });
+  if (small.length === 1) return small[0] + 1;
+  const tickByWidth = [];
+  block.forEach((ic, i) => { if (ic.width < 13) tickByWidth.push(i); });
+  if (tickByWidth.length === 1) return tickByWidth[0] + 1;
+  let minI = 0, minV = areas[0];
+  for (let i = 1; i < areas.length; i++) if (areas[i] < minV) { minV = areas[i]; minI = i; }
+  return minI + 1;
+}
+function clusterLines(items, gap = 4) {
+  const buckets = [];
+  for (const it of items) {
+    const found = buckets.find((b) => Math.abs(b.top - it.top) <= gap);
+    if (found) found.items.push(it); else buckets.push({ top: it.top, items: [it] });
+  }
+  return buckets.map((b) => ({
+    top: b.top,
+    text: b.items.sort((a, c) => a.x - c.x).map((i) => i.str).join(" "),
+  })).sort((a, b) => a.top - b.top);
+}
+async function parsePdfFile(file) {
+  const pdfjsLib = window.pdfjsLib;
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const allQids = [], allChosen = [], allIcons = [];
+
+  for (let pi = 0; pi < pdf.numPages; pi++) {
+    const page = await pdf.getPage(pi + 1);
+    const viewport = page.getViewport({ scale: 1 });
+    const pageHeight = viewport.height;
+    const tc = await page.getTextContent();
+    const items = tc.items.map((it) => {
+      const tr = it.transform;
+      const x = tr[4], yBottom = tr[5];
+      const h = it.height ?? Math.abs(tr[3]);
+      return { x, top: pageHeight - yBottom - h, str: it.str ?? "" };
+    }).filter((i) => i.str.trim().length);
+    const lines = clusterLines(items, 4);
+    for (const ln of lines) {
+      const m = ln.text.match(/Question\s*ID\s*:?\s*(\d+)/i);
+      if (m) allQids.push({ page: pi, top: ln.top, qid: m[1] });
+      const m2 = ln.text.match(/Chosen\s*Option\s*:?\s*(\S+)/i);
+      if (m2) allChosen.push({ page: pi, top: ln.top, val: m2[1] });
+    }
+    const ops = await page.getOperatorList();
+    const OPS = pdfjsLib.OPS;
+    const stack = [];
+    let ctm = [1,0,0,1,0,0];
+    const mul = (a,b) => [
+      a[0]*b[0]+a[2]*b[1], a[1]*b[0]+a[3]*b[1],
+      a[0]*b[2]+a[2]*b[3], a[1]*b[2]+a[3]*b[3],
+      a[0]*b[4]+a[2]*b[5]+a[4], a[1]*b[4]+a[3]*b[5]+a[5],
+    ];
+    for (let i = 0; i < ops.fnArray.length; i++) {
+      const fn = ops.fnArray[i], args = ops.argsArray[i];
+      if (fn === OPS.save) stack.push(ctm.slice());
+      else if (fn === OPS.restore) ctm = stack.pop() ?? [1,0,0,1,0,0];
+      else if (fn === OPS.transform) ctm = mul(ctm, args);
+      else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageXObjectRepeat) {
+        const w = Math.abs(ctm[0]) || Math.abs(ctm[2]);
+        const h = Math.abs(ctm[3]) || Math.abs(ctm[1]);
+        const top = pageHeight - (ctm[5] + h);
+        if (w >= 4 && w <= 40 && h >= 4 && h <= 40) {
+          allIcons.push({ page: pi, top, x0: ctm[4], width: w, height: h });
+        }
+      }
+    }
+  }
+  if (!allQids.length) return [];
+  const gy = (p, y) => p * PAGE_OFFSET + y;
+  allQids.sort((a,b)=>gy(a.page,a.top)-gy(b.page,b.top));
+  allChosen.sort((a,b)=>gy(a.page,a.top)-gy(b.page,b.top));
+  allIcons.sort((a,b)=>gy(a.page,a.top)-gy(b.page,b.top));
+
+  const records = {};
+  const n = allQids.length;
+  for (let idx = 0; idx < n; idx++) {
+    const q = allQids[idx];
+    const gs = gy(q.page, q.top);
+    const ge = idx + 1 < n ? gy(allQids[idx+1].page, allQids[idx+1].top) : Infinity;
+    const gp = idx > 0 ? gy(allQids[idx-1].page, allQids[idx-1].top) : -1;
+    let win = allIcons.filter((ic)=>{ const g = gy(ic.page,ic.top); return g > gp && g < gs; })
+      .sort((a,b) => (gs - gy(a.page,a.top)) - (gs - gy(b.page,b.top)));
+    let block = win.slice(0,4).sort((a,b)=>a.top-b.top);
+    if (!block.length) {
+      const wb = allIcons.filter((ic)=>{ const g = gy(ic.page,ic.top); return g >= gs && g < ge; });
+      block = wb.slice(0,4).sort((a,b)=>a.top-b.top);
+    }
+    const correct = classifyBlock(block);
+    let chosenRaw = null;
+    for (const c of allChosen) {
+      const g = gy(c.page, c.top);
+      if (g >= gs && g < ge) { chosenRaw = c.val; break; }
+    }
+    if (chosenRaw == null) {
+      const fallback = allChosen.find((c)=>c.page===q.page && Math.abs(c.top-q.top)<=80);
+      if (fallback) chosenRaw = fallback.val;
+    }
+    const chosen = safeOption(chosenRaw);
+    let status;
+    if (correct == null) status = "Parse Error";
+    else if (chosen == null) status = "Skipped";
+    else status = chosen === correct ? "Correct" : "Wrong";
+    records[q.qid] = { qid: q.qid, correct, chosen, status };
+  }
+  return Object.values(records);
+}
+
+/* ───────────── tiny icon helpers (inline SVG) ───────────── */
+const Icon = ({ d, className = "h-4 w-4", stroke = 2 }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={stroke}
+       strokeLinecap="round" strokeLinejoin="round" className={className}>
+    {d}
+  </svg>
+);
+const I = {
+  Upload:    (p)=><Icon {...p} d={<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></>}/>,
+  File:      (p)=><Icon {...p} d={<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></>}/>,
+  X:         (p)=><Icon {...p} d={<><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></>}/>,
+  Loader:    (p)=><Icon {...p} d={<><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"/><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"/></>}/>,
+  Check:     (p)=><Icon {...p} d={<><circle cx="12" cy="12" r="10"/><polyline points="9 12 12 15 16 10"/></>}/>,
+  XCircle:   (p)=><Icon {...p} d={<><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></>}/>,
+  Circle:    (p)=><Icon {...p} d={<><circle cx="12" cy="12" r="10"/></>}/>,
+  List:      (p)=><Icon {...p} d={<><path d="M3 17l2 2 4-4"/><path d="M3 7l2 2 4-4"/><line x1="13" y1="6" x2="21" y2="6"/><line x1="13" y1="12" x2="21" y2="12"/><line x1="13" y1="18" x2="21" y2="18"/></>}/>,
+  Target:    (p)=><Icon {...p} d={<><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></>}/>,
+  Bar:       (p)=><Icon {...p} d={<><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></>}/>,
+  Zap:       (p)=><Icon {...p} d={<><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></>}/>,
+  Download:  (p)=><Icon {...p} d={<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></>}/>,
+  Sparkle:   (p)=><Icon {...p} d={<><path d="M12 3l1.9 5.8L20 10l-5.7 2L12 18l-2.3-6L4 10l5.7-1.2z"/></>}/>,
+};
+const cn = (...c) => c.filter(Boolean).join(" ");
+
+/* ───────────── UI bits ───────────── */
+function FileDropzone({ onFile, loading, fileName, onClear }) {
+  const [drag, setDrag] = useState(false);
+  const handle = (f) => { if (!f) return;
+    if (f.type !== "application/pdf" && !f.name.toLowerCase().endsWith(".pdf")) return;
+    onFile(f);
+  };
+  return (
+    <div
+      onDragOver={(e)=>{e.preventDefault();setDrag(true)}}
+      onDragLeave={()=>setDrag(false)}
+      onDrop={(e)=>{e.preventDefault();setDrag(false);handle(e.dataTransfer.files?.[0])}}
+      className={cn("group relative rounded-2xl border border-dashed bg-card transition-all border-border-2 hover:border-primary/60",
+        drag && "border-primary/80 bg-primary/5")}
+    >
+      <label className="flex cursor-pointer flex-col items-center justify-center gap-3 px-6 py-10 text-center sm:py-12">
+        <div className={cn("flex h-14 w-14 items-center justify-center rounded-2xl border border-border-2 bg-card-2 transition-transform group-hover:scale-105",
+          drag && "scale-110 border-primary/60")}>
+          {loading ? <I.Loader className="h-6 w-6 text-primary spin"/> :
+           fileName ? <I.File className="h-6 w-6 text-primary"/> :
+                      <I.Upload className="h-6 w-6 text-primary"/>}
+        </div>
+        <div>
+          <p className="text-base font-semibold text-foreground">
+            {loading ? "Scanning your response sheet…" : fileName || "Drop your response-sheet PDF"}
+          </p>
+          <p className="mt-1 text-sm text-muted-2">
+            {loading ? "This usually takes a few seconds" : "or click to browse — PDFs only"}
+          </p>
+        </div>
+        <input type="file" accept="application/pdf" className="hidden" disabled={loading}
+               onChange={(e)=>handle(e.target.files?.[0])}/>
+      </label>
+      {fileName && !loading && onClear && (
+        <button onClick={(e)=>{e.preventDefault();onClear()}}
+          className="absolute right-3 top-3 rounded-lg border border-border bg-card-2 p-1.5 text-muted-2 hover:text-foreground">
+          <I.X className="h-4 w-4"/>
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Panel({ title, action, children, className }) {
+  return (
+    <div className={cn("rounded-2xl border border-border bg-card p-5", className)}>
+      <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
+        <h3 className="text-[11px] font-bold uppercase tracking-[0.1em] text-muted-2">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const TONES = {
+  primary:{bar:"from-[var(--primary)]/80 to-[var(--primary)]/30", text:"text-primary"},
+  success:{bar:"from-[var(--success)]/80 to-[var(--success)]/30", text:"text-success"},
+  danger: {bar:"from-[var(--danger)]/80 to-[var(--danger)]/30",   text:"text-danger"},
+  warning:{bar:"from-[var(--warning)]/80 to-[var(--warning)]/30", text:"text-warning"},
+  violet: {bar:"from-[var(--violet)]/80 to-[var(--violet)]/30",   text:"text-violet"},
+};
+function KpiCard({ icon: IC, label, value, sub, tone="primary" }) {
+  const t = TONES[tone];
+  return (
+    <div className="group relative overflow-hidden rounded-2xl border border-border bg-card p-5 transition-all hover:-translate-y-0.5 hover:border-border-2">
+      <div className={cn("absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r", t.bar)}/>
+      <div className={cn("mb-3 inline-flex h-9 w-9 items-center justify-center rounded-xl bg-card-2", t.text)}>
+        <IC className="h-4 w-4"/>
+      </div>
+      <div className="font-mono text-3xl font-bold leading-none text-foreground">{value}</div>
+      <div className="mt-1.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{label}</div>
+      {sub && <div className="mt-1.5 font-mono text-[11px] text-muted-2">{sub}</div>}
+    </div>
+  );
+}
+
+/* ───────────── Dashboard ───────────── */
+const STATUS_COLORS = {
+  Correct: "oklch(0.75 0.14 168)",
+  Wrong: "oklch(0.70 0.18 25)",
+  Skipped: "oklch(0.82 0.15 78)",
+  "Parse Error": "oklch(0.72 0.13 230)",
+};
+const tt = {
+  contentStyle: { background:"oklch(0.20 0.045 252)", border:"1px solid oklch(1 0 0 / 14%)",
+    borderRadius:12, fontSize:12, color:"oklch(0.95 0.012 250)", padding:"8px 12px" },
+  cursor: { fill:"oklch(1 0 0 / 4%)" },
+};
+
+function StatusBadge({ status }) {
+  const tone = {
+    Correct: "bg-success-soft/60 text-success border-success/20",
+    Wrong: "bg-danger-soft/60 text-danger border-danger/20",
+    Skipped: "bg-warning-soft/60 text-warning border-warning/20",
+    "Parse Error": "bg-violet-soft/60 text-violet border-violet/20",
+  }[status];
+  return <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold", tone)}>{status}</span>;
+}
+
+function ResultsTable({ records }) {
+  const [filter, setFilter] = useState("All");
+  const filtered = filter === "All" ? records : records.filter((r) => r.status === filter);
+  const counts = { All: records.length };
+  ["Correct","Wrong","Skipped","Parse Error"].forEach(s => counts[s] = records.filter(r=>r.status===s).length);
+  const opts = ["All","Correct","Wrong","Skipped","Parse Error"];
+  return (
+    <div className="p-5">
+      <div className="mb-4 flex flex-wrap gap-2">
+        {opts.map(f => (
+          <button key={f} onClick={()=>setFilter(f)}
+            className={cn("rounded-full border px-3 py-1 text-xs font-semibold",
+              filter===f ? "border-primary/60 bg-primary/10 text-foreground"
+                         : "border-border bg-card-2 text-muted-2 hover:text-foreground")}>
+            {f} <span className="ml-1 font-mono text-muted-foreground">{counts[f]}</span>
+          </button>
+        ))}
+      </div>
+      <div className="overflow-hidden rounded-xl border border-border">
+        <div className="max-h-[460px] overflow-auto">
+          <table className="w-full text-sm">
+            <thead className="sticky top-0 bg-card-2">
+              <tr className="text-left text-[11px] uppercase tracking-wider text-muted-2">
+                <th className="px-4 py-2.5">#</th><th className="px-4 py-2.5">QID</th>
+                <th className="px-4 py-2.5">Correct</th><th className="px-4 py-2.5">Your Choice</th>
+                <th className="px-4 py-2.5">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((r,i)=>(
+                <tr key={r.qid} className="border-t border-border hover:bg-card-2/50">
+                  <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">{i+1}</td>
+                  <td className="px-4 py-2.5 font-mono text-xs">{r.qid}</td>
+                  <td className="px-4 py-2.5 font-mono">{r.correct ?? "—"}</td>
+                  <td className="px-4 py-2.5 font-mono">{r.chosen ?? "—"}</td>
+                  <td className="px-4 py-2.5"><StatusBadge status={r.status}/></td>
+                </tr>
+              ))}
+              {filtered.length === 0 && (
+                <tr><td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-2">No questions match this filter.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Dashboard({ records }) {
+  const [tab, setTab] = useState("detail");
+  const stats = useMemo(() => {
+    const total = records.length;
+    const correct = records.filter(r=>r.status==="Correct").length;
+    const wrong = records.filter(r=>r.status==="Wrong").length;
+    const skipped = records.filter(r=>r.status==="Skipped").length;
+    const parseErrors = records.filter(r=>r.status==="Parse Error").length;
+    const answered = total - skipped - parseErrors;
+    const accuracy = answered ? +((correct/answered)*100).toFixed(2) : 0;
+    const netScore = +(correct - wrong*0.33).toFixed(2);
+    return { total, correct, wrong, skipped, parseErrors, answered, accuracy, netScore };
+  }, [records]);
+  const rolling = useMemo(() => {
+    let run = 0;
+    return records.map((r,i)=>{ if(r.status==="Correct") run+=1; return { q:i+1, acc:+((run/(i+1))*100).toFixed(1) }; });
+  }, [records]);
+  const cumulative = useMemo(() => {
+    let s = 0;
+    return records.map((r,i)=>{ if(r.status==="Correct") s+=1; else if(r.status==="Wrong") s-=0.33; return { q:i+1, net:+s.toFixed(2) }; });
+  }, [records]);
+  const distribution = useMemo(() => {
+    return ["Correct","Wrong","Skipped","Parse Error"]
+      .map(s => ({ name:s, value: records.filter(r=>r.status===s).length }))
+      .filter(d => d.value > 0);
+  }, [records]);
+  const scatter = useMemo(() =>
+    records.map((r,i)=>({ q:i+1, opt:r.chosen, status:r.status })).filter(d=>d.opt!=null),
+  [records]);
+
+  const downloadCsv = () => {
+    const header = "QID,Correct Answer,Your Choice,Status\n";
+    const body = records.map(r => `${r.qid},${r.correct ?? ""},${r.chosen ?? ""},${r.status}`).join("\n");
+    const blob = new Blob([header+body], { type:"text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "exam_results.csv"; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const parseErrorIds = records.filter(r=>r.status==="Parse Error").map(r=>r.qid);
+  const { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend, AreaChart, Area,
+          CartesianGrid, XAxis, YAxis, ReferenceLine, BarChart, Bar,
+          ScatterChart, Scatter } = R;
+
+  return (
+    <div className="space-y-6">
+      {parseErrorIds.length > 0 && (
+        <div className="rounded-xl border border-warning/30 bg-warning-soft/40 px-4 py-3 text-sm text-warning">
+          <strong>{parseErrorIds.length}</strong> question(s) couldn't be auto-scored (icon detection failed). Excluded from accuracy.
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <KpiCard icon={I.List} label="Total" value={stats.total} sub={`${stats.answered} answered`} tone="primary"/>
+        <KpiCard icon={I.Check} label="Correct" value={stats.correct} sub={`+${stats.correct} marks`} tone="success"/>
+        <KpiCard icon={I.XCircle} label="Wrong" value={stats.wrong} sub={`−${(stats.wrong*0.33).toFixed(2)} marks`} tone="danger"/>
+        <KpiCard icon={I.Circle} label="Skipped" value={stats.skipped} sub="No penalty" tone="warning"/>
+        <KpiCard icon={I.Target} label="Accuracy" value={`${stats.accuracy}%`} sub={`Net: ${stats.netScore}`} tone="violet"/>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Panel title="Breakdown">
+          <div className="relative h-[230px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie data={distribution} innerRadius={62} outerRadius={92} dataKey="value"
+                  stroke="oklch(0.20 0.045 252)" strokeWidth={3} startAngle={90} endAngle={-270}>
+                  {distribution.map(d => <Cell key={d.name} fill={STATUS_COLORS[d.name]}/>)}
+                </Pie>
+                <Tooltip {...tt}/>
+                <Legend iconType="circle" wrapperStyle={{ fontSize:11, color:"oklch(0.72 0.085 195)" }}/>
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pb-6">
+              <div className="font-mono text-2xl font-bold">{stats.accuracy}%</div>
+              <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Accuracy</div>
+            </div>
+          </div>
+        </Panel>
+        <Panel title="Rolling Accuracy" className="lg:col-span-2">
+          <div className="h-[230px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={rolling} margin={{ top:10, right:20, left:-10, bottom:0 }}>
+                <defs>
+                  <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="oklch(0.65 0.11 215)" stopOpacity={0.35}/>
+                    <stop offset="100%" stopColor="oklch(0.65 0.11 215)" stopOpacity={0}/>
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke="oklch(1 0 0 / 5%)" vertical={false}/>
+                <XAxis dataKey="q" tick={{ fill:"oklch(0.55 0.03 255)", fontSize:11 }} axisLine={false} tickLine={false}/>
+                <YAxis domain={[0,100]} tick={{ fill:"oklch(0.55 0.03 255)", fontSize:11 }} axisLine={false} tickLine={false}/>
+                <Tooltip {...tt} formatter={(v)=>[`${v}%`,"Accuracy"]}/>
+                <ReferenceLine y={stats.accuracy} stroke="oklch(0.75 0.14 168)" strokeDasharray="3 4" strokeOpacity={0.6}/>
+                <Area type="monotone" dataKey="acc" stroke="oklch(0.65 0.11 215)" strokeWidth={2.5} fill="url(#g1)"/>
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+      </div>
+
+      <div className="rounded-2xl border border-border bg-card">
+        <div className="flex gap-1 border-b border-border px-3 pt-3">
+          {["detail","analysis"].map(id => (
+            <button key={id} onClick={()=>setTab(id)}
+              className={cn("rounded-t-lg px-4 py-2.5 text-sm font-semibold",
+                tab===id ? "bg-card-2 text-foreground" : "text-muted-2 hover:text-foreground")}>
+              {id==="detail" ? "Detailed Results" : "Question Analysis"}
+            </button>
+          ))}
+          <div className="ml-auto pb-2">
+            <button onClick={downloadCsv}
+              className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[var(--primary)] to-[var(--primary)]/70 px-4 py-2 text-xs font-semibold text-primary-foreground shadow-lg hover:scale-[1.02] transition-transform">
+              <I.Download className="h-3.5 w-3.5"/> Export CSV
+            </button>
+          </div>
+        </div>
+
+        {tab === "detail" ? <ResultsTable records={records}/> : (
+          <div className="space-y-4 p-5">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Panel title="Answer Distribution">
+                <div className="h-[260px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={distribution} margin={{ top:20, right:10, left:-15, bottom:0 }}>
+                      <CartesianGrid stroke="oklch(1 0 0 / 5%)" vertical={false}/>
+                      <XAxis dataKey="name" tick={{ fill:"oklch(0.55 0.03 255)", fontSize:11 }} axisLine={false} tickLine={false}/>
+                      <YAxis tick={{ fill:"oklch(0.55 0.03 255)", fontSize:11 }} axisLine={false} tickLine={false}/>
+                      <Tooltip {...tt}/>
+                      <Bar dataKey="value" radius={[8,8,0,0]} maxBarSize={60}>
+                        {distribution.map(d => <Cell key={d.name} fill={STATUS_COLORS[d.name]}/>)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Panel>
+              <Panel title="Your Option Choices">
+                <div className="h-[260px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ScatterChart margin={{ top:20, right:10, left:-10, bottom:0 }}>
+                      <CartesianGrid stroke="oklch(1 0 0 / 5%)"/>
+                      <XAxis dataKey="q" name="Question" tick={{ fill:"oklch(0.55 0.03 255)", fontSize:11 }} axisLine={false} tickLine={false}/>
+                      <YAxis dataKey="opt" name="Option" ticks={[1,2,3,4]} domain={[0.5,4.5]}
+                             tick={{ fill:"oklch(0.55 0.03 255)", fontSize:11 }} axisLine={false} tickLine={false}/>
+                      <Tooltip {...tt} cursor={{ strokeDasharray:"3 3" }}/>
+                      {["Correct","Wrong","Skipped"].map(s => (
+                        <Scatter key={s} name={s} data={scatter.filter(d=>d.status===s)} fill={STATUS_COLORS[s]}/>
+                      ))}
+                      <Legend wrapperStyle={{ fontSize:11, color:"oklch(0.72 0.085 195)" }}/>
+                    </ScatterChart>
+                  </ResponsiveContainer>
+                </div>
+              </Panel>
+            </div>
+            <Panel title="Cumulative Net Score">
+              <div className="h-[220px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={cumulative} margin={{ top:10, right:20, left:-10, bottom:0 }}>
+                    <defs>
+                      <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="oklch(0.72 0.085 195)" stopOpacity={0.3}/>
+                        <stop offset="100%" stopColor="oklch(0.72 0.085 195)" stopOpacity={0}/>
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke="oklch(1 0 0 / 5%)" vertical={false}/>
+                    <XAxis dataKey="q" tick={{ fill:"oklch(0.55 0.03 255)", fontSize:11 }} axisLine={false} tickLine={false}/>
+                    <YAxis tick={{ fill:"oklch(0.55 0.03 255)", fontSize:11 }} axisLine={false} tickLine={false}/>
+                    <Tooltip {...tt}/>
+                    <ReferenceLine y={0} stroke="oklch(1 0 0 / 15%)"/>
+                    <Area type="monotone" dataKey="net" stroke="oklch(0.72 0.085 195)" strokeWidth={2.5} fill="url(#g2)"/>
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </Panel>
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-center justify-center gap-2 pt-2 text-xs text-muted-foreground">
+        <I.Sparkle className="h-3 w-3"/> Parsed entirely in your browser — your PDF never leaves your device.
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── App ───────────── */
+function App() {
+  const [records, setRecords] = useState(null);
+  const [fileName, setFileName] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [pdfReady, setPdfReady] = useState(!!window.pdfjsLib);
+
+  useEffect(() => {
+    if (window.pdfjsLib) return;
+    const onReady = () => setPdfReady(true);
+    window.addEventListener("pdfjs-ready", onReady);
+    return () => window.removeEventListener("pdfjs-ready", onReady);
+  }, []);
+
+  const handleFile = async (file) => {
+    setError(null); setLoading(true); setFileName(file.name);
+    try {
+      if (!window.pdfjsLib) throw new Error("PDF library not ready");
+      const res = await parsePdfFile(file);
+      if (!res.length) { setError("No questions detected. This doesn't look like an exam response-sheet PDF."); setRecords(null); }
+      else setRecords(res);
+    } catch (e) {
+      console.error(e);
+      setError("We couldn't read this PDF. Try a different file.");
+      setRecords(null);
+    } finally { setLoading(false); }
+  };
+  const clear = () => { setRecords(null); setFileName(null); setError(null); };
+
+  return (
+    <main className="min-h-screen px-4 py-8 sm:px-6 sm:py-12">
+      <div className="mx-auto max-w-6xl">
+        <section className="relative mb-8 overflow-hidden rounded-3xl border border-border-2 bg-card">
+          <div className="absolute inset-0 hero-glow pointer-events-none"/>
+          <div className="absolute inset-0 hero-grid-bg pointer-events-none"/>
+          <div className="relative flex flex-col gap-8 p-8 sm:flex-row sm:items-center sm:justify-between sm:p-12">
+            <div className="max-w-xl">
+              <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
+                <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-primary"/> Exam Response Analyser
+              </div>
+              <h1 className="text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl">
+                Your Performance,<br/><span className="text-gradient">at a Glance.</span>
+              </h1>
+              <p className="mt-4 max-w-md text-sm leading-relaxed text-muted-2 sm:text-base">
+                Drop your official exam response-sheet PDF and get instant, zero-error
+                scoring with a full visual breakdown — all processed locally in your browser.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-1 sm:gap-2">
+              {[{v:"100%",l:"Private"},{v:"<5s",l:"Per Report"},{v:"0",l:"Errors"}].map(b => (
+                <div key={b.l} className="min-w-[130px] rounded-xl border border-border bg-card-2/60 px-4 py-3 text-center backdrop-blur">
+                  <div className="font-mono text-xl font-bold">{b.v}</div>
+                  <div className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.1em] text-muted-foreground">{b.l}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="mb-8">
+          <FileDropzone onFile={handleFile} loading={loading || !pdfReady} fileName={fileName}
+                        onClear={records || error ? clear : undefined}/>
+          {!pdfReady && <div className="mt-3 text-center text-xs text-muted-2">Loading PDF engine…</div>}
+          {error && <div className="mt-3 rounded-xl border border-danger/30 bg-danger-soft/30 px-4 py-3 text-sm text-danger">{error}</div>}
+        </section>
+
+        {records ? (
+          <div className="fade-in-up"><Dashboard records={records}/></div>
+        ) : (
+          <section className="rounded-3xl border border-dashed border-border-2 bg-card/60 px-6 py-16 text-center">
+            <div className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-border bg-card-2 text-primary">
+              <I.Bar className="h-7 w-7"/>
+            </div>
+            <h2 className="mt-5 text-xl font-bold">Ready when you are</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-2">
+              Upload your response sheet above to unlock score, accuracy, and a question-by-question breakdown — all in seconds.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-2 text-xs">
+              {[{i:I.Check,t:"Correct answer detection"},{i:I.Bar,t:"Visual analytics"},
+                {i:I.Zap,t:"Instant results"},{i:I.Download,t:"CSV export"}].map(({i:IC,t}) => (
+                <span key={t} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card-2 px-3 py-1.5 text-muted-2">
+                  <IC className="h-3 w-3"/> {t}
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <footer className="mt-12 text-center text-xs text-muted-foreground">
+          All parsing happens in your browser. No uploads, no tracking.
+        </footer>
+      </div>
+    </main>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
